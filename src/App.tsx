@@ -311,6 +311,128 @@ function LanguagesGrid() {
   );
 }
 
+// ---------- Awards data ----------
+const MAIN_AWARDS = [
+  { rank: "#1", event: "ICPC World Finals (Egypt)",              year: "2024", result: "Successful participation" },
+  { rank: "#2", event: "NASA International Space Apps",          year: "2023", result: "Global Winner (Top 10)" },
+  { rank: "#3", event: "ICPC Brazil Regional",                   year: "2023", result: "Gold (3rd of 60)" },
+  { rank: "#4", event: "ICPC Brazil Subregional",                year: "2023", result: "1st of 556 teams" },
+  { rank: "#5", event: "ICPC World Finals (Bangladesh)",          year: "2022", result: "Successful participation" },
+  { rank: "#6", event: "ICPC Brazil Regional",                   year: "2021", result: "Gold (2nd of 64)" },
+  { rank: "#7", event: "ICPC Brazil Subregional",                year: "2021", result: "1st of 764 teams" },
+  { rank: "#8", event: "Brazilian Olympiad in Informatics (OBI)", year: "2020", result: "1st of 1512" },
+];
+
+const EXTRA_AWARDS = [
+  { rank: "#9",  event: "Elon Lages Lima Math Olympiad",          year: "2021", result: "Silver" },
+  { rank: "#10", event: "Math National Olympiad (OBM)",           year: "2021", result: "Honorable mention" },
+  { rank: "#11", event: "Brazilian Olympiad in Informatics (OBI)", year: "2019", result: "Gold (3rd of 6471)" },
+  { rank: "#12", event: "Physics National Olympiad (OBF)",        year: "2019", result: "Bronze" },
+  { rank: "#13", event: "Chemistry National Olympiad (OBQ)",      year: "2019", result: "Bronze" },
+];
+
+function AwardRow({ rank, event, year, result }: { rank: string; event: string; year: string; result: string }) {
+  const highlight = /^(Global Winner|Gold|1st|Silver|Bronze)/.test(result);
+  return (
+    <tr className="border-b border-[var(--border)] hover:bg-[var(--surface-2)] transition-colors">
+      <td className="py-2.5 pr-4 text-[var(--muted)]">{rank}</td>
+      <td className="py-2.5 pr-4 text-[var(--text)]">{event}</td>
+      <td className="py-2.5 pr-4 text-[var(--muted)]">{year}</td>
+      <td className={cx("py-2.5", highlight ? "text-[var(--accent)] font-medium" : "text-[var(--text)]")}>
+        {result}
+      </td>
+    </tr>
+  );
+}
+
+function AwardCard({ event, year, result }: { event: string; year: string; result: string }) {
+  const highlight = /^(Global Winner|Gold|1st|Silver|Bronze)/.test(result);
+  return (
+    <div className="border border-[var(--border)] rounded p-3 bg-[var(--surface-2)]">
+      <div className="text-[var(--text)] text-sm font-medium">{event}</div>
+      <div className="flex justify-between mt-1">
+        <span className="text-xs text-[var(--muted)]">{year}</span>
+        <span className={cx("text-xs", highlight ? "text-[var(--accent)] font-medium" : "text-[var(--text)]")}>{result}</span>
+      </div>
+    </div>
+  );
+}
+
+function AwardsSection() {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <section id="awards" className="scroll-mt-24">
+      <SectionHeading num="02" label="Awards" />
+      <Reveal>
+        <TermWindow title="~/awards/leaderboard.tsv">
+          {/* desktop table */}
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="text-left text-xs text-[var(--muted)] border-b border-[var(--border)]">
+                  <th className="pb-2 pr-4 font-medium">RANK</th>
+                  <th className="pb-2 pr-4 font-medium">EVENT</th>
+                  <th className="pb-2 pr-4 font-medium">YEAR</th>
+                  <th className="pb-2 font-medium">RESULT</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MAIN_AWARDS.map((r) => <AwardRow key={r.rank} {...r} />)}
+                <AnimatePresence>
+                  {expanded && EXTRA_AWARDS.map((r) => (
+                    <motion.tr
+                      key={r.rank}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.2 }}
+                      className="border-b border-[var(--border)] hover:bg-[var(--surface-2)] transition-colors"
+                    >
+                      <td className="py-2.5 pr-4 text-[var(--muted)]">{r.rank}</td>
+                      <td className="py-2.5 pr-4 text-[var(--text)]">{r.event}</td>
+                      <td className="py-2.5 pr-4 text-[var(--muted)]">{r.year}</td>
+                      <td className={cx("py-2.5", /^(Global Winner|Gold|1st|Silver|Bronze)/.test(r.result) ? "text-[var(--accent)] font-medium" : "text-[var(--text)]")}>
+                        {r.result}
+                      </td>
+                    </motion.tr>
+                  ))}
+                </AnimatePresence>
+              </tbody>
+            </table>
+          </div>
+          {/* mobile stacked */}
+          <div className="sm:hidden space-y-3">
+            {MAIN_AWARDS.map((r) => <AwardCard key={r.rank} {...r} />)}
+            <AnimatePresence>
+              {expanded && EXTRA_AWARDS.map((r) => (
+                <motion.div
+                  key={r.rank}
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="overflow-hidden"
+                >
+                  <AwardCard {...r} />
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </div>
+          {/* expand toggle */}
+          <button
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-4 text-xs text-[var(--muted)] hover:text-[var(--accent)] transition-colors flex items-center gap-1"
+          >
+            <span>{expanded ? "▲" : "▼"}</span>
+            <span>{expanded ? "// hide other olympiads" : `// +${EXTRA_AWARDS.length} more (OBI 2019, physics, chemistry…)`}</span>
+          </button>
+        </TermWindow>
+      </Reveal>
+    </section>
+  );
+}
+
 // ---------- Section reveal wrapper ----------
 function Reveal({ children }: { children: React.ReactNode }) {
   return (
@@ -565,74 +687,7 @@ export default function Portfolio() {
           </section>
 
           {/* 02 Awards */}
-          <section id="awards" className="scroll-mt-24">
-            <SectionHeading num="02" label="Awards" />
-            <Reveal>
-              <TermWindow title="~/awards/leaderboard.tsv">
-                {/* desktop table */}
-                <div className="hidden sm:block overflow-x-auto">
-                  <table className="w-full text-sm border-collapse">
-                    <thead>
-                      <tr className="text-left text-xs text-[var(--muted)] border-b border-[var(--border)]">
-                        <th className="pb-2 pr-4 font-medium">RANK</th>
-                        <th className="pb-2 pr-4 font-medium">EVENT</th>
-                        <th className="pb-2 pr-4 font-medium">YEAR</th>
-                        <th className="pb-2 font-medium">RESULT</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[
-                        { rank: "#1", event: "ICPC World Finals (Egypt)",             year: "2024", result: "Successful participation" },
-                        { rank: "#2", event: "NASA International Space Apps",         year: "2023", result: "Global Winner (Top 10)" },
-                        { rank: "#3", event: "ICPC Brazil Regional",                  year: "2023", result: "Gold (3rd of 60)" },
-                        { rank: "#4", event: "ICPC Brazil Subregional",               year: "2023", result: "1st of 556 teams" },
-                        { rank: "#5", event: "ICPC World Finals (Bangladesh)",         year: "2022", result: "Successful participation" },
-                        { rank: "#6", event: "ICPC Brazil Regional",                  year: "2021", result: "Gold (2nd of 64)" },
-                        { rank: "#7", event: "ICPC Brazil Subregional",               year: "2021", result: "1st of 764 teams" },
-                        { rank: "#8", event: "Brazilian Olympiad in Informatics (OBI)", year: "2020", result: "1st of 1512" },
-                      ].map((row) => {
-                        const gold = /^(Global Winner|Gold|1st)/.test(row.result);
-                        return (
-                          <tr key={row.rank} className="border-b border-[var(--border)] hover:bg-[var(--surface-2)] transition-colors">
-                            <td className="py-2.5 pr-4 text-[var(--muted)]">{row.rank}</td>
-                            <td className="py-2.5 pr-4 text-[var(--text)]">{row.event}</td>
-                            <td className="py-2.5 pr-4 text-[var(--muted)]">{row.year}</td>
-                            <td className={cx("py-2.5", gold ? "text-[var(--accent)] font-medium" : "text-[var(--text)]")}>
-                              {row.result}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                {/* mobile stacked */}
-                <div className="sm:hidden space-y-3">
-                  {[
-                    { event: "ICPC World Finals (Egypt)",             year: "2024", result: "Successful participation" },
-                    { event: "NASA International Space Apps",         year: "2023", result: "Global Winner (Top 10)" },
-                    { event: "ICPC Brazil Regional",                  year: "2023", result: "Gold (3rd/60)" },
-                    { event: "ICPC Brazil Subregional",               year: "2023", result: "1st/556" },
-                    { event: "ICPC World Finals (Bangladesh)",         year: "2022", result: "Successful participation" },
-                    { event: "ICPC Brazil Regional",                  year: "2021", result: "Gold (2nd/64)" },
-                    { event: "ICPC Brazil Subregional",               year: "2021", result: "1st/764" },
-                    { event: "Brazilian OBI",                         year: "2020", result: "1st/1512" },
-                  ].map((row, i) => {
-                    const gold = /^(Global Winner|Gold|1st)/.test(row.result);
-                    return (
-                      <div key={i} className="border border-[var(--border)] rounded p-3 bg-[var(--surface-2)]">
-                        <div className="text-[var(--text)] text-sm font-medium">{row.event}</div>
-                        <div className="flex justify-between mt-1">
-                          <span className="text-xs text-[var(--muted)]">{row.year}</span>
-                          <span className={cx("text-xs", gold ? "text-[var(--accent)] font-medium" : "text-[var(--text)]")}>{row.result}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </TermWindow>
-            </Reveal>
-          </section>
+          <AwardsSection />
 
           {/* 03 Projects */}
           <section id="projects" className="scroll-mt-24">
