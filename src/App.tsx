@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState, Suspense, lazy } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUp, Github, Linkedin, Moon, Sun, Trophy, Briefcase, GraduationCap, Rocket, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Github, Linkedin, Volume2, VolumeX } from "lucide-react";
+import HeroBanner from "./components/HeroBanner";
+import TerminalIntro from "./components/TerminalIntro";
 
 const CuriosityMap = lazy(() => import("./VisitedPlacesMap"));
 
 // ---------- Utility ----------
 const cx = (...cls: (string | boolean | undefined)[]) => cls.filter(Boolean).join(" ");
 
-// ---------- Balloon System ----------
+// ---------- Audio ----------
 function useAudioPop(volume = 0.06) {
   const ctxRef = useRef<AudioContext | null>(null);
   const volRef = useRef(volume);
@@ -19,10 +21,7 @@ function useAudioPop(volume = 0.06) {
         ctxRef.current = new (window.AudioContext || (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext!)();
       }
       const ctx = ctxRef.current!;
-      if (ctx.state === "suspended") {
-        // Safari/iOS sometimes starts suspended until a gesture
-        await ctx.resume();
-      }
+      if (ctx.state === "suspended") await ctx.resume();
       const now = ctx.currentTime;
 
       const gain = ctx.createGain();
@@ -49,41 +48,36 @@ function useAudioPop(volume = 0.06) {
       noiseGain.connect(gain);
       gain.connect(ctx.destination);
 
-      osc.start(now);
-      osc.stop(now + 0.13);
-      noise.start(now);
-      noise.stop(now + 0.06);
+      osc.start(now); osc.stop(now + 0.13);
+      noise.start(now); noise.stop(now + 0.06);
     } catch { /* noop */ }
   };
 }
 
+// ---------- Balloon System ----------
 type Balloon = {
-  id: number;
-  x: number; // vw
-  size: number; // px
-  hue: number; // color hue
-  floatSec: number; // duration to float to top
-  sway: number; // horizontal sway px
-  swayDir: 1 | -1; // initial sway direction for phase variety
+  id: number; x: number; size: number; hue: number;
+  floatSec: number; sway: number; swayDir: 1 | -1;
 };
 
 type Confetti = {
-  id: number;
-  x: number; // px from viewport left (fixed coords)
-  y: number; // px from viewport top
-  hue: number;
-  angle: number; // launch angle in degrees
-  dist: number; // travel distance px
+  id: number; x: number; y: number; hue: number;
+  angle: number; dist: number;
 };
 
+function randomHue(): number {
+  if (Math.random() < 0.1) return 45; // amber accent, 10%
+  const hues = [150, 160, 170, 190, 200];
+  return hues[Math.floor(Math.random() * hues.length)];
+}
+
 function randomBalloon(idSeed: number): Balloon {
-  const size = 38 + Math.random() * 34; // 38-72px
+  const size = 38 + Math.random() * 34;
   return {
     id: idSeed,
     x: Math.random() * 96 + 2,
     size,
-    hue: Math.floor(Math.random() * 360),
-    // bigger balloons float slower (more air resistance)
+    hue: randomHue(),
     floatSec: 14 + ((size - 38) / 34) * 8,
     sway: 20 + Math.random() * 60,
     swayDir: Math.random() > 0.5 ? 1 : -1,
@@ -109,25 +103,22 @@ function BalloonsLayer({ enabled, muted, onPop }: { enabled: boolean; muted: boo
 
   return (
     <div className="fixed inset-0 z-40 pointer-events-none overflow-hidden">
-      {/* Confetti burst particles */}
       <AnimatePresence>
         {confettis.map((c) => (
           <motion.div
             key={c.id}
-            className="absolute rounded-full pointer-events-none"
+            className="absolute pointer-events-none"
             style={{
-              left: c.x,
-              top: c.y,
-              width: 7,
-              height: 7,
+              left: c.x, top: c.y,
+              width: 7, height: 7,
+              borderRadius: "1px",
               background: `hsl(${c.hue} 90% 62%)`,
             }}
             initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
             animate={{
               x: Math.cos((c.angle * Math.PI) / 180) * c.dist,
               y: Math.sin((c.angle * Math.PI) / 180) * c.dist + 55,
-              opacity: 0,
-              scale: 0.2,
+              opacity: 0, scale: 0.2,
             }}
             transition={{ duration: 0.65, ease: "easeOut" }}
             onAnimationComplete={() => setConfettis((p) => p.filter((x) => x.id !== c.id))}
@@ -135,12 +126,12 @@ function BalloonsLayer({ enabled, muted, onPop }: { enabled: boolean; muted: boo
         ))}
       </AnimatePresence>
 
-      {/* Balloons */}
       <AnimatePresence initial={false}>
         {balloons.map((bl) => {
           const bodyH = bl.size * 1.28;
           const containerH = bodyH + bl.size * 0.95;
           const d = bl.swayDir;
+          const h = bl.hue;
 
           return (
             <motion.button
@@ -159,70 +150,66 @@ function BalloonsLayer({ enabled, muted, onPop }: { enabled: boolean; muted: boo
               whileTap={{ scale: 0.8 }}
               onClick={async (e) => {
                 e.stopPropagation();
-                // capture position BEFORE any await — currentTarget is nullified after async yield
                 const rect = e.currentTarget.getBoundingClientRect();
                 try { await pop(); } catch { /* noop */ }
-                const cx = rect.left + rect.width / 2;
-                const cy = rect.top + rect.height / 2;
+                const bx = rect.left + rect.width / 2;
+                const by = rect.top + rect.height / 2;
                 const count = 9;
                 setConfettis((p) => [
                   ...p,
                   ...Array.from({ length: count }, (_, i) => ({
                     id: confettiIdRef.current++,
-                    x: cx,
-                    y: cy,
-                    hue: bl.hue + Math.random() * 60 - 30,
+                    x: bx, y: by,
+                    hue: h + Math.random() * 60 - 30,
                     angle: (360 / count) * i + Math.random() * 20 - 10,
                     dist: 40 + Math.random() * 55,
                   })),
                 ]);
-
                 onPop();
                 setBalloons((p) => p.filter((x) => x.id !== bl.id));
               }}
               aria-label="Pop balloon"
             >
               <div className="relative pointer-events-none" style={{ width: bl.size, height: containerH }}>
-                {/* String */}
-                <div
-                  className="absolute left-1/2 -translate-x-1/2 opacity-30 pointer-events-none"
-                  style={{ top: bodyH - 1, width: 1.2, height: bl.size * 0.95, background: "rgba(17,17,17,0.9)", zIndex: 0 }}
-                />
-                {/* Balloon body */}
-                <div
-                  className="relative shadow-md pointer-events-none"
-                  style={{
-                    zIndex: 2,
-                    width: bl.size,
-                    height: bodyH,
-                    borderRadius: "50% 50% 43% 43% / 62% 62% 38% 38%",
-                    background: `radial-gradient(circle at 35% 28%, hsl(${bl.hue} 80% 95%) 0%, hsl(${bl.hue} 92% 72%) 34%, hsl(${bl.hue} 85% 58%) 74%, hsl(${bl.hue} 88% 50%) 100%)`,
-                    filter: "saturate(1.05)",
-                  }}
-                />
-                {/* Specular highlight */}
-                <div
-                  className="absolute pointer-events-none"
-                  style={{
-                    zIndex: 3,
-                    top: bodyH * 0.18,
-                    left: bl.size * 0.24,
-                    width: bl.size * 0.22,
-                    height: bl.size * 0.28,
-                    borderRadius: "50%",
-                    background: "rgba(255,255,255,0.45)",
-                    filter: "blur(4px)",
-                  }}
-                />
-                {/* Knot */}
+                {/* string */}
                 <div
                   className="absolute left-1/2 -translate-x-1/2 pointer-events-none"
                   style={{
-                    zIndex: 3,
-                    top: bodyH - bl.size * 0.015,
-                    width: bl.size * 0.14,
-                    height: bl.size * 0.14,
-                    background: `hsl(${bl.hue} 88% 48%)`,
+                    top: bodyH - 1, width: 1.5, height: bl.size * 0.95,
+                    color: `hsla(${h},100%,65%,0.6)`,
+                    background: `repeating-linear-gradient(180deg, currentColor 0 4px, transparent 4px 8px)`,
+                    zIndex: 0,
+                  }}
+                />
+                {/* body */}
+                <div
+                  className="relative pointer-events-none"
+                  style={{
+                    zIndex: 2, width: bl.size, height: bodyH,
+                    borderRadius: "50% 50% 43% 43% / 62% 62% 38% 38%",
+                    background: `hsla(${h}, 100%, 60%, 0.10)`,
+                    border: `1.5px solid hsla(${h}, 100%, 65%, 0.9)`,
+                    boxShadow: `0 0 14px hsla(${h}, 100%, 60%, 0.45), inset 0 0 18px hsla(${h},100%,60%,0.18)`,
+                  }}
+                />
+                {/* specular highlight */}
+                <div
+                  className="absolute pointer-events-none"
+                  style={{
+                    zIndex: 3, top: bodyH * 0.18, left: bl.size * 0.24,
+                    width: bl.size * 0.22, height: bl.size * 0.28,
+                    borderRadius: "50%",
+                    background: "rgba(255,255,255,0.18)",
+                    filter: "blur(4px)",
+                  }}
+                />
+                {/* knot */}
+                <div
+                  className="absolute left-1/2 -translate-x-1/2 pointer-events-none"
+                  style={{
+                    zIndex: 3, top: bodyH - bl.size * 0.015,
+                    width: bl.size * 0.14, height: bl.size * 0.14,
+                    background: `hsla(${h}, 100%, 65%, 0.9)`,
                     clipPath: "polygon(50% 0%, 0% 100%, 100% 100%)",
                   }}
                 />
@@ -235,151 +222,67 @@ function BalloonsLayer({ enabled, muted, onPop }: { enabled: boolean; muted: boo
   );
 }
 
-// ---------- Sections ----------
-function Section({ id, title, icon, children }: { id: string; title: string; icon?: React.ReactNode; children: React.ReactNode }) {
+// ---------- Terminal Window Chrome ----------
+function TermWindow({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-24">
-      <div className="mb-6 flex items-center gap-3">
-        {icon}
-        <h2 className="text-2xl md:text-3xl font-semibold tracking-tight">{title}</h2>
+    <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-[0_8px_30px_-18px_rgba(0,0,0,0.6)]">
+      <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--titlebar)] px-4 py-2.5">
+        <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
+        <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
+        <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
+        <span className="ml-3 text-xs text-[var(--muted)]">{title}</span>
       </div>
-      <div className="grid gap-4">{children}</div>
-    </section>
-  );
-}
-
-function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div className={cx(
-      "rounded-2xl border border-zinc-200/60 dark:border-zinc-800/60 bg-white/65 dark:bg-zinc-900/40 backdrop-blur p-5 shadow-sm",
-      className
-    )}>
-      {children}
+      <div className="p-6">{children}</div>
     </div>
   );
 }
 
-function Pill({ children }: { children: React.ReactNode }) {
+function SectionHeading({ num, label }: { num: string; label: string }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-zinc-300/60 dark:border-zinc-700/80 px-3 py-1 text-xs font-medium">
-      {children}
-    </span>
+    <div className="mb-6">
+      <div className="text-xs text-[var(--accent)]">## {num}</div>
+      <h2 className="font-display text-3xl font-semibold">{label}</h2>
+    </div>
   );
 }
 
-//
-
-// ---------- Skills Grid with Logos & Sorting ----------
+// ---------- Skills ----------
 function LangLogo({ k }: { k: string }) {
   const size = 36;
   const common = { width: size, height: size, viewBox: "0 0 48 48", role: "img", "aria-hidden": true };
   const basePath = import.meta.env.BASE_URL;
   switch (k) {
-    case "python":
-      return (
-        <svg {...common}>
-          <image href={`${basePath}python-original.svg`} width={size} height={size} />
-        </svg>
-      );
-    case "javascript":
-      return (
-        <svg {...common}>
-          <rect x="4" y="4" width="40" height="40" rx="6" fill="#F7DF1E" />
-          <text x="11" y="33" fontFamily="ui-sans-serif, system-ui" fontWeight="800" fontSize="20" fill="#111">JS</text>
-        </svg>
-      );
-    case "java":
-      return (
-        <svg {...common}>
-          <path d="M18 34h12c0 4-12 4-12 0Z" fill="#0B84F3"/>
-          <path d="M24 12c4 4-4 5 0 9c3 3-3 4 0 6" fill="none" stroke="#EA2D2E" strokeWidth="2" strokeLinecap="round"/>
-        </svg>
-      );
-    case "go":
-      return (
-        <svg {...common}>
-          <image href={`${basePath}go-original.svg`} width={size} height={size} />
-        </svg>
-      );
-    case "rust":
-      return (
-        <svg {...common}>
-          <image href={`${basePath}rust-original.svg`} width={size} height={size} />
-        </svg>
-      );
-    case "cpp":
-      return (
-        <svg {...common}>
-          <image href={`${basePath}cpp.svg`} width={size} height={size} />
-        </svg>
-      );
-    case "c":
-      return (
-        <svg {...common}>
-          <image href={`${basePath}c-original.svg`} width={size} height={size} />
-        </svg>
-      );
-    case "git":
-      return (
-        <svg {...common}>
-          <image href={`${basePath}github-original.svg`} width={size} height={size} />
-        </svg>
-      );
-    case "scala":
-      return (
-        <svg {...common}>
-          <rect x="16" y="10" width="16" height="6" rx="2" fill="#DC322F" />
-          <rect x="16" y="20" width="16" height="6" rx="2" fill="#DC322F" />
-          <rect x="16" y="30" width="16" height="6" rx="2" fill="#DC322F" />
-        </svg>
-      );
-    case "spark":
-      return (
-        <svg {...common}>
-          <path d="M24 8l3 7l7 3l-7 3l-3 7l-3-7l-7-3l7-3z" fill="#F77700" />
-        </svg>
-      );
-    case "sql":
-      return (
-        <svg {...common}>
-          <ellipse cx="24" cy="12" rx="14" ry="6" fill="#1E88E5" />
-          <rect x="10" y="12" width="28" height="18" fill="#1976D2" />
-          <ellipse cx="24" cy="30" rx="14" ry="6" fill="#0D47A1" />
-        </svg>
-      );
-    case "jupyter":
-      return (
-        <svg {...common}>
-          <circle cx="24" cy="24" r="8" fill="#f5f5f5" />
-          <path d="M10 18a16 8 0 0 1 28 0" fill="none" stroke="#FF7F2A" strokeWidth="3"/>
-          <path d="M10 30a16 8 0 0 0 28 0" fill="none" stroke="#FF7F2A" strokeWidth="3"/>
-        </svg>
-      );
-    default:
-      return null;
+    case "python": return <svg {...common}><image href={`${basePath}python-original.svg`} width={size} height={size} /></svg>;
+    case "javascript": return <svg {...common}><rect x="4" y="4" width="40" height="40" rx="6" fill="#F7DF1E" /><text x="11" y="33" fontFamily="ui-sans-serif, system-ui" fontWeight="800" fontSize="20" fill="#111">JS</text></svg>;
+    case "java": return <svg {...common}><path d="M18 34h12c0 4-12 4-12 0Z" fill="#0B84F3"/><path d="M24 12c4 4-4 5 0 9c3 3-3 4 0 6" fill="none" stroke="#EA2D2E" strokeWidth="2" strokeLinecap="round"/></svg>;
+    case "go": return <svg {...common}><image href={`${basePath}go-original.svg`} width={size} height={size} /></svg>;
+    case "rust": return <svg {...common}><image href={`${basePath}rust-original.svg`} width={size} height={size} /></svg>;
+    case "cpp": return <svg {...common}><image href={`${basePath}cpp.svg`} width={size} height={size} /></svg>;
+    case "c": return <svg {...common}><image href={`${basePath}c-original.svg`} width={size} height={size} /></svg>;
+    case "git": return <svg {...common}><image href={`${basePath}github-original.svg`} width={size} height={size} /></svg>;
+    case "scala": return <svg {...common}><rect x="16" y="10" width="16" height="6" rx="2" fill="#DC322F" /><rect x="16" y="20" width="16" height="6" rx="2" fill="#DC322F" /><rect x="16" y="30" width="16" height="6" rx="2" fill="#DC322F" /></svg>;
+    case "spark": return <svg {...common}><path d="M24 8l3 7l7 3l-7 3l-3 7l-3-7l-7-3l7-3z" fill="#F77700" /></svg>;
+    case "sql": return <svg {...common}><ellipse cx="24" cy="12" rx="14" ry="6" fill="#1E88E5" /><rect x="10" y="12" width="28" height="18" fill="#1976D2" /><ellipse cx="24" cy="30" rx="14" ry="6" fill="#0D47A1" /></svg>;
+    case "jupyter": return <svg {...common}><circle cx="24" cy="24" r="8" fill="#f5f5f5" /><path d="M10 18a16 8 0 0 1 28 0" fill="none" stroke="#FF7F2A" strokeWidth="3"/><path d="M10 30a16 8 0 0 0 28 0" fill="none" stroke="#FF7F2A" strokeWidth="3"/></svg>;
+    default: return null;
   }
 }
 
-interface Skill {
-  key: string;
-  name: string;
-  years: number | null; // null -> 'familiar'
-  market: number;
-}
+interface Skill { key: string; name: string; years: number | null; market: number; }
 
 function SkillBadge({ skill }: { skill: Skill }) {
   return (
     <motion.div
-      className="flex items-center gap-3 rounded-xl border border-zinc-200/60 dark:border-zinc-800/60 bg-white/70 dark:bg-zinc-900/40 px-3 py-2 hover:shadow-md transition-all duration-200"
+      className="flex items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 transition-all duration-200 hover:border-[var(--accent)] hover:shadow-[0_0_16px_-8px_var(--accent)]"
       whileHover={{ scale: 1.02, y: -2 }}
       whileTap={{ scale: 0.98 }}
       layout
     >
       <LangLogo k={skill.key} />
       <div className="leading-tight">
-        <div className="text-sm font-medium">{skill.name}</div>
-        <div className="text-xs text-zinc-500 dark:text-zinc-400">
-          {skill.years ? `${skill.years} ${skill.years > 1 ? "yrs" : "yr"}` : "familiar"}
+        <div className="text-sm font-medium text-[var(--text)]">{skill.name}</div>
+        <div className="text-xs text-[var(--muted)]">
+          {skill.years ? `--uptime=${skill.years}y` : "--uptime=new"}
         </div>
       </div>
     </motion.div>
@@ -387,7 +290,6 @@ function SkillBadge({ skill }: { skill: Skill }) {
 }
 
 function LanguagesGrid() {
-  // fixed order by market value
   const skills: Skill[] = [
     { key: "python",     name: "Python",     years: 2,    market: 95 },
     { key: "javascript", name: "JavaScript", years: 1,    market: 94 },
@@ -401,15 +303,25 @@ function LanguagesGrid() {
     { key: "spark",      name: "Spark",      years: 2,    market: 76 },
     { key: "jupyter",    name: "Jupyter",    years: 2,    market: 70 },
     { key: "git",        name: "Git",        years: 5,    market: 68 },
-    
   ];
-
   return (
-    <div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-        {skills.map((s) => <SkillBadge key={s.key} skill={s} />)}
-      </div>
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+      {skills.map((s) => <SkillBadge key={s.key} skill={s} />)}
     </div>
+  );
+}
+
+// ---------- Section reveal wrapper ----------
+function Reveal({ children }: { children: React.ReactNode }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "-80px" }}
+      transition={{ duration: 0.5 }}
+    >
+      {children}
+    </motion.div>
   );
 }
 
@@ -417,6 +329,7 @@ function LanguagesGrid() {
 export default function Portfolio() {
   const [theme, setTheme] = useState(() => localStorage.getItem("theme") || "light");
   const dark = theme === "dark";
+
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", dark);
@@ -424,7 +337,6 @@ export default function Portfolio() {
     localStorage.setItem("theme", theme);
   }, [theme, dark]);
 
-  // Respect prefers-reduced-motion — users can still opt in via toggle
   const [balloonsOn, setBalloonsOn] = useState(() => {
     if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
     return true;
@@ -433,10 +345,9 @@ export default function Portfolio() {
   const [popCount, setPopCount] = useState(0);
   const handlePop = useCallback(() => setPopCount((n) => n + 1), []);
 
-  // Active nav section via IntersectionObserver
   const [activeSection, setActiveSection] = useState("");
   useEffect(() => {
-    const sections = ["experience", "awards", "projects", "skills", "education"];
+    const sections = ["experience", "awards", "projects", "skills", "education", "curiosity"];
     const observers = sections.map((id) => {
       const el = document.getElementById(id);
       if (!el) return null;
@@ -450,7 +361,6 @@ export default function Portfolio() {
     return () => observers.forEach((ob) => ob?.disconnect());
   }, []);
 
-  // Scroll-to-top button visibility
   const [showScrollTop, setShowScrollTop] = useState(false);
   useEffect(() => {
     const onScroll = () => setShowScrollTop(window.scrollY > 600);
@@ -459,20 +369,19 @@ export default function Portfolio() {
   }, []);
 
   const nav = [
-    { href: "#experience", label: "Experience" },
-    { href: "#awards", label: "Awards" },
-    { href: "#projects", label: "Projects" },
-    { href: "#skills", label: "Skills" },
-    { href: "#education", label: "Education" },
+    { href: "#experience", label: "experience" },
+    { href: "#awards",     label: "awards"     },
+    { href: "#projects",   label: "projects"   },
+    { href: "#skills",     label: "skills"     },
+    { href: "#education",  label: "education"  },
   ];
 
-  const pillCls = "rounded-full border border-zinc-300/60 dark:border-zinc-700/80 px-3 py-1 text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800/60 transition-colors";
+  const pillCls = "rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-all duration-200";
 
   return (
-    <div className="relative min-h-screen text-zinc-800 dark:text-zinc-100">
-      {/* Backdrop */}
-      <div className="fixed inset-0 -z-10 bg-gradient-to-b from-indigo-50 via-sky-50 to-white dark:from-[#0b1020] dark:via-[#0b1020] dark:to-[#0b1020]" />
-      <div className="fixed inset-0 -z-10 opacity-50 mix-blend-overlay" style={{ backgroundImage: "radial-gradient(1000px 500px at 20% -10%, rgba(56,189,248,0.18), transparent 60%), radial-gradient(1000px 600px at 80% 110%, rgba(99,102,241,0.18), transparent 60%)" }} />
+    <div className="relative min-h-screen">
+      {/* CRT overlay */}
+      <div className="crt-overlay" aria-hidden />
 
       {/* Balloons */}
       {balloonsOn && <BalloonsLayer enabled={balloonsOn} muted={muted} onPop={handlePop} />}
@@ -487,7 +396,7 @@ export default function Portfolio() {
             transition={{ duration: 0.2 }}
             onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
             aria-label="Scroll to top"
-            className="fixed bottom-6 right-6 z-30 flex items-center justify-center w-10 h-10 rounded-full bg-white dark:bg-zinc-800 border border-zinc-200/70 dark:border-zinc-700/80 shadow-md hover:shadow-lg transition-shadow"
+            className="fixed bottom-6 right-6 z-30 flex items-center justify-center w-10 h-10 rounded-lg bg-[var(--surface)] border border-[var(--border)] shadow-md hover:border-[var(--accent)] transition-all duration-200"
           >
             <ArrowUp size={16} />
           </motion.button>
@@ -495,24 +404,27 @@ export default function Portfolio() {
       </AnimatePresence>
 
       {/* Header */}
-      <header className="sticky top-0 z-20 backdrop-blur bg-white/60 dark:bg-zinc-900/40 border-b border-zinc-200/60 dark:border-zinc-800/60">
+      <header className="sticky top-0 z-20 bg-[var(--bg)]/80 backdrop-blur border-b border-[var(--border)]">
         <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between">
-          <a href="#top" className="font-semibold tracking-tight text-lg">Naim Shaikhzadeh</a>
+          <a href="#top" className="text-[var(--accent)] font-medium text-sm">~/naim</a>
           <nav className="hidden md:flex items-center gap-6">
-            {nav.map((n) => (
-              <a
-                key={n.href}
-                href={n.href}
-                className={cx(
-                  "text-sm transition-all duration-150",
-                  activeSection === n.href.slice(1)
-                    ? "text-zinc-900 dark:text-white font-medium"
-                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200"
-                )}
-              >
-                {n.label}
-              </a>
-            ))}
+            {nav.map((n) => {
+              const isActive = activeSection === n.href.slice(1);
+              return (
+                <a
+                  key={n.href}
+                  href={n.href}
+                  className={cx(
+                    "text-sm transition-all duration-150",
+                    isActive
+                      ? "text-[var(--accent)]"
+                      : "text-[var(--muted)] hover:text-[var(--text)]"
+                  )}
+                >
+                  {isActive ? `> ${n.label}` : n.label}
+                </a>
+              );
+            })}
           </nav>
           <div className="flex items-center gap-2">
             <button
@@ -520,275 +432,323 @@ export default function Portfolio() {
               onClick={() => setBalloonsOn((v) => !v)}
               className={pillCls}
             >
-              {balloonsOn ? `🎈 ${popCount} · turn off` : "Balloons: Off"}
+              {balloonsOn ? `balloons --pop-count=${popCount}` : "balloons=off"}
             </button>
             <button
               aria-label={muted ? "Unmute pops" : "Mute pops"}
               onClick={() => setMuted((m) => !m)}
               className={cx(pillCls, "inline-flex items-center gap-1")}
             >
-              {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-              <span className="hidden lg:inline">{muted ? "Muted" : "Sound"}</span>
+              {muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+              <span className="hidden lg:inline">{muted ? "sound=off" : "sound=on"}</span>
             </button>
             <button
               aria-label="Toggle theme"
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              className={cx(pillCls, "inline-flex items-center gap-1")}
+              className={cx(pillCls)}
             >
-              {dark ? <Sun size={13} /> : <Moon size={13} />}
-              <span className="hidden lg:inline">{dark ? "Light" : "Dark"}</span>
+              {dark ? "theme=light" : "theme=dark"}
             </button>
           </div>
         </div>
       </header>
 
       {/* Hero */}
-      <main id="top" className="mx-auto max-w-6xl px-4">
-        <section className="py-12 md:py-20">
-          <div className="grid items-center gap-10 md:grid-cols-3">
-            <div className="md:col-span-2">
-              <motion.h1 
-                className="text-4xl md:text-6xl font-bold tracking-tight leading-tight"
-                initial={{ opacity: 0, y: 30 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.8, delay: 0.1 }}
-              >
-                Building reliable systems for{" "}
-                <span className="bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 bg-clip-text text-transparent">
-                  performance and people
-                </span>
-                .
-              </motion.h1>
-              <motion.p 
-                className="mt-6 text-lg md:text-xl text-zinc-600 dark:text-zinc-300 leading-relaxed"
-                initial={{ opacity: 0, y: 30 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.8, delay: 0.3 }}
-              >
-                Software engineer and competitive programmer with experience in risk/fraud systems, big data, and concurrent algorithms. Two-time ICPC World Finalist and NASA Space Apps Global Winner.
-              </motion.p>
-              <motion.div 
-                className="mt-8 flex flex-wrap items-center gap-4"
-                initial={{ opacity: 0, y: 30 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.8, delay: 0.5 }}
-              >
-                <a href="https://github.com/NaimSS" target="_blank" rel="noopener noreferrer" className="group inline-flex items-center gap-2 rounded-full bg-black dark:bg-white text-white dark:text-black px-6 py-3 text-sm font-medium hover:scale-105 transition-transform duration-200">
-                  <Github size={16} /> GitHub
-                </a>
-                <a href="https://www.linkedin.com/in/naimsantos" target="_blank" rel="noopener noreferrer" className="group inline-flex items-center gap-2 rounded-full border border-zinc-300 dark:border-zinc-700 px-6 py-3 text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800/60 transition-colors duration-200">
-                  <Linkedin size={16} /> LinkedIn
-                </a>
-              </motion.div>
-              <motion.div 
-                className="mt-6 text-sm text-zinc-500 dark:text-zinc-400"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.8, delay: 0.7 }}
-              >
-                💡 Tip: click the balloons to pop them ✨
-              </motion.div>
-            </div>
-            <div className="md:col-span-1">
-              <Card>
-                <div className="text-sm leading-relaxed">
-                  <div className="mb-2 font-semibold">Now</div>
-                  <ul className="space-y-2">
-                    <li className="flex items-start gap-2">
-                      <Rocket size={16} className="mt-1 shrink-0" />
-                      <div>
-                        <div className="font-medium">Coinbase</div>
-                        <div className="text-xs text-zinc-500">Backend Software Engineer • 2025-present</div>
-                      </div>
-                    </li>
-                    {/* Split achievements */}
-                    <li className="flex items-start gap-2">
-                      <Trophy size={16} className="mt-1 shrink-0" />
-                      <div>
-                        <div className="font-medium">ICPC</div>
-                        <div className="text-xs text-zinc-500">World Finals x2 (2022, 2024)</div>
-                      </div>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <Trophy size={16} className="mt-1 shrink-0" />
-                      <div>
-                        <div className="font-medium">NASA Space Apps</div>
-                        <div className="text-xs text-zinc-500">Global Winner (Top 10) • 2023</div>
-                      </div>
-                    </li>
-                  </ul>
-                </div>
-              </Card>
-            </div>
+      <main id="top" className="relative z-10">
+        <HeroBanner>
+          <TerminalIntro />
+          <h1 className="font-display mt-8 text-5xl md:text-7xl font-bold text-[var(--text)]">
+            Naim Shaikhzadeh<span className="text-[var(--accent)]">_</span>
+          </h1>
+          <p className="mt-5 max-w-2xl text-base text-[var(--muted)]">
+            I build backend systems that catch fraud before it costs money, and I've spent a
+            decade racing the clock in algorithm contests. Currently shipping Go services at
+            Coinbase.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3 text-sm">
+            <a
+              href="https://github.com/NaimSS"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded border border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 hover:border-[var(--accent)] hover:text-[var(--accent)] hover:shadow-[0_0_18px_-6px_var(--accent)] transition-all duration-200"
+            >
+              <Github size={14} /> GitHub
+            </a>
+            <a
+              href="https://www.linkedin.com/in/naimsantos"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded border border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 hover:border-[var(--accent-2)] hover:text-[var(--accent-2)] hover:shadow-[0_0_18px_-6px_var(--accent-2)] transition-all duration-200"
+            >
+              <Linkedin size={14} /> LinkedIn
+            </a>
           </div>
-        </section>
+          <div className="mt-6 text-xs text-[var(--muted)]">
+            // tip: pop the balloons. yes, there's sound.
+          </div>
+        </HeroBanner>
 
-        {/* Experience */}
-        <Section id="experience" title="Experience" icon={<Briefcase className="h-6 w-6" /> }>
-          <Card>
-            {/* coinbase */}
-  
-            <div className="grid gap-6">
-              <div className="flex items-start justify-between gap-4">
+        <div className="mx-auto max-w-5xl px-5 py-16 space-y-20">
+
+          {/* 01 Experience */}
+          <section id="experience" className="scroll-mt-24">
+            <SectionHeading num="01" label="Experience" />
+            <Reveal>
+              <TermWindow title="~/work/experience.log">
+                <div className="relative pl-6 border-l border-[var(--border)] space-y-8">
+
+                  {/* Coinbase */}
+                  <div className="relative">
+                    <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-[var(--accent)] shadow-[0_0_8px_var(--accent)]" />
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="font-semibold text-[var(--text)]">Coinbase</span>
+                      <span className="text-xs text-[var(--accent)] border border-[var(--accent)] px-1.5 py-0.5 rounded">● active</span>
+                      <span className="terminal-caret" />
+                    </div>
+                    <div className="text-xs text-[var(--muted)] mb-2">[2025-04 → now] · Backend Software Engineer · Remote</div>
+                    <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
+                      <li>Backend Software Engineer (Go): design, build, and operate services that detect and prevent fraud at scale.</li>
+                    </ul>
+                  </div>
+
+                  {/* Griaule */}
+                  <div className="relative">
+                    <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-[var(--border)]" />
+                    <div className="font-semibold text-[var(--text)] mb-1">Griaule</div>
+                    <div className="text-xs text-[var(--muted)] mb-2">[2024-08 → 2025-04] · Software Engineer</div>
+                    <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
+                      <li>Research + backend work at Brazil's largest biometric provider (fingerprint and face).</li>
+                      <li>Built reproducible workflows to train and evaluate AI models for fingerprint alignment/feature extraction and face liveness detection.</li>
+                      <li>Integrated high-performance C++ biometric libraries into backend services and user applications via WebAssembly (WASM).</li>
+                    </ul>
+                  </div>
+
+                  {/* Huawei */}
+                  <div className="relative">
+                    <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-[var(--border)]" />
+                    <div className="font-semibold text-[var(--text)] mb-1">Huawei — Dresden Research Center</div>
+                    <div className="text-xs text-[var(--muted)] mb-2">[2024-01 → 2024-07] · Research Intern · Dresden, Germany</div>
+                    <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
+                      <li>Worked on tools for debugging concurrent algorithms via thread-interleaving simulation.</li>
+                      <li>Re-implemented a state-of-the-art stateless model checking algorithm on a new scheduling paradigm.</li>
+                      <li>Optimized the engine to skip uninformative paths, achieving <span className="font-medium">3–10×</span> faster verification in most scenarios (Rust & C).</li>
+                    </ul>
+                  </div>
+
+                  {/* Incognia */}
+                  <div className="relative">
+                    <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-[var(--border)]" />
+                    <div className="font-semibold text-[var(--text)] mb-1">Incognia</div>
+                    <div className="text-xs text-[var(--muted)] mb-2">[2022-04 → 2023-07] · Software Engineer Intern / Junior · Remote</div>
+                    <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
+                      <li>Built big data pipelines for fraud prevention (Spark & Scala).</li>
+                      <li>Enabled richer feature extraction and analyzed impact using Jupyter, Spark SQL.</li>
+                      <li>Refactored a fragile workflow, eliminating weekly crashes and improving reliability.</li>
+                    </ul>
+                  </div>
+
+                  {/* UNICAMP */}
+                  <div className="relative">
+                    <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-[var(--border)]" />
+                    <div className="font-semibold text-[var(--text)] mb-1">UNICAMP — Competitive Programming Teacher</div>
+                    <div className="text-xs text-[var(--muted)] mb-2">[2021-05 → 2023-12] · May 2021, May 2022, Dec 2022, Dec 2023</div>
+                    <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
+                      <li>Taught algorithms & data structures in training camps.</li>
+                      <li>Co-authored IOI selection tests (statements, test data, official & invalid solutions).</li>
+                      <li>Supported students who went on to win 6 🥈 & 6 🥉 at IOI.</li>
+                    </ul>
+                  </div>
+
+                </div>
+              </TermWindow>
+            </Reveal>
+          </section>
+
+          {/* 02 Awards */}
+          <section id="awards" className="scroll-mt-24">
+            <SectionHeading num="02" label="Awards" />
+            <Reveal>
+              <TermWindow title="~/awards/leaderboard.tsv">
+                {/* desktop table */}
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-sm border-collapse">
+                    <thead>
+                      <tr className="text-left text-xs text-[var(--muted)] border-b border-[var(--border)]">
+                        <th className="pb-2 pr-4 font-medium">RANK</th>
+                        <th className="pb-2 pr-4 font-medium">EVENT</th>
+                        <th className="pb-2 pr-4 font-medium">YEAR</th>
+                        <th className="pb-2 font-medium">RESULT</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        { rank: "#1", event: "ICPC World Finals (Egypt)",             year: "2024", result: "Successful participation" },
+                        { rank: "#2", event: "NASA International Space Apps",         year: "2023", result: "Global Winner (Top 10)" },
+                        { rank: "#3", event: "ICPC Brazil Regional",                  year: "2023", result: "Gold (3rd of 60)" },
+                        { rank: "#4", event: "ICPC Brazil Subregional",               year: "2023", result: "1st of 556 teams" },
+                        { rank: "#5", event: "ICPC World Finals (Bangladesh)",         year: "2022", result: "Successful participation" },
+                        { rank: "#6", event: "ICPC Brazil Regional",                  year: "2021", result: "Gold (2nd of 64)" },
+                        { rank: "#7", event: "ICPC Brazil Subregional",               year: "2021", result: "1st of 764 teams" },
+                        { rank: "#8", event: "Brazilian Olympiad in Informatics (OBI)", year: "2020", result: "1st of 1512" },
+                      ].map((row) => {
+                        const gold = /^(Global Winner|Gold|1st)/.test(row.result);
+                        return (
+                          <tr key={row.rank} className="border-b border-[var(--border)] hover:bg-[var(--surface-2)] transition-colors">
+                            <td className="py-2.5 pr-4 text-[var(--muted)]">{row.rank}</td>
+                            <td className="py-2.5 pr-4 text-[var(--text)]">{row.event}</td>
+                            <td className="py-2.5 pr-4 text-[var(--muted)]">{row.year}</td>
+                            <td className={cx("py-2.5", gold ? "text-[var(--accent)] font-medium" : "text-[var(--text)]")}>
+                              {row.result}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {/* mobile stacked */}
+                <div className="sm:hidden space-y-3">
+                  {[
+                    { event: "ICPC World Finals (Egypt)",             year: "2024", result: "Successful participation" },
+                    { event: "NASA International Space Apps",         year: "2023", result: "Global Winner (Top 10)" },
+                    { event: "ICPC Brazil Regional",                  year: "2023", result: "Gold (3rd/60)" },
+                    { event: "ICPC Brazil Subregional",               year: "2023", result: "1st/556" },
+                    { event: "ICPC World Finals (Bangladesh)",         year: "2022", result: "Successful participation" },
+                    { event: "ICPC Brazil Regional",                  year: "2021", result: "Gold (2nd/64)" },
+                    { event: "ICPC Brazil Subregional",               year: "2021", result: "1st/764" },
+                    { event: "Brazilian OBI",                         year: "2020", result: "1st/1512" },
+                  ].map((row, i) => {
+                    const gold = /^(Global Winner|Gold|1st)/.test(row.result);
+                    return (
+                      <div key={i} className="border border-[var(--border)] rounded p-3 bg-[var(--surface-2)]">
+                        <div className="text-[var(--text)] text-sm font-medium">{row.event}</div>
+                        <div className="flex justify-between mt-1">
+                          <span className="text-xs text-[var(--muted)]">{row.year}</span>
+                          <span className={cx("text-xs", gold ? "text-[var(--accent)] font-medium" : "text-[var(--text)]")}>{row.result}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </TermWindow>
+            </Reveal>
+          </section>
+
+          {/* 03 Projects */}
+          <section id="projects" className="scroll-mt-24">
+            <SectionHeading num="03" label="Projects" />
+            <Reveal>
+              <TermWindow title="~/projects/">
+                <div className="grid gap-5 md:grid-cols-2">
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                    <div className="text-sm text-[var(--accent)] mb-3">$ ./maratonic</div>
+                    <div className="font-semibold text-[var(--text)] mb-1">MaratonIC</div>
+                    <div className="text-xs text-[var(--muted)] mb-3">Mar 2020 – Present</div>
+                    <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
+                      <li>University group focused on Algorithms & Data Structures.</li>
+                      <li>Taught C++ and competitive programming; organized major university contests.</li>
+                      <li>As competitor: two gold medals 🥇; invited to ICPC World Finals (2022, 2024).</li>
+                      <li>As coach: led teams to gold (🥇 ×3) and bronze (🥉 ×3), and 2× to ICPC World Finals.</li>
+                    </ul>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                    <div className="text-sm text-[var(--accent)] mb-3">$ ./greetings-from-earth</div>
+                    <div className="font-semibold text-[var(--text)] mb-1">NASA Space Apps — "Greetings from Earth"</div>
+                    <div className="text-xs text-[var(--muted)] mb-3">Oct 2023</div>
+                    <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
+                      <li>Interactive React website teaching the importance of oceans.</li>
+                      <li>Team project published via GitHub Pages.</li>
+                      <li>Recognized as <span className="text-[var(--warn)] font-medium">Global Winners</span> (Top 10).</li>
+                    </ul>
+                    <div className="mt-4">
+                      <a
+                        href="https://www.spaceappschallenge.org/2023/find-a-team/greetings-from-earth1/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-[var(--accent-2)] underline hover:opacity-80"
+                      >
+                        project page ↗
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </TermWindow>
+            </Reveal>
+          </section>
+
+          {/* 04 Skills */}
+          <section id="skills" className="scroll-mt-24">
+            <SectionHeading num="04" label="Skills" />
+            <Reveal>
+              <TermWindow title="~/skills/stack.json">
+                <LanguagesGrid />
+                <div className="mt-6 border-t border-[var(--border)] pt-5">
+                  <div className="text-xs text-[var(--muted)] mb-3">// other</div>
+                  <div className="flex flex-wrap gap-2">
+                    {["risk/fraud", "concurrency", "big data", "distributed systems"].map((tag) => (
+                      <span key={tag} className="rounded bg-[var(--surface-2)] px-2 py-1 text-xs text-[var(--accent-2)] border border-[var(--border)]">
+                        `{tag}`
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </TermWindow>
+            </Reveal>
+          </section>
+
+          {/* 05 Education */}
+          <section id="education" className="scroll-mt-24">
+            <SectionHeading num="05" label="Education" />
+            <Reveal>
+              <TermWindow title="~/education/unicamp.md">
                 <div>
-                  <h3 className="text-lg font-semibold">Coinbase</h3>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">Software Engineer • Apr 2025-present • Remote</p>
-                  <ul className="mt-2 list-disc pl-5 text-sm">
-                    <li>Backend Software Engineer (Go): design, build, and operate services that detect and prevent fraud at scale.</li>
-                  </ul>
+                  <div className="font-semibold text-[var(--text)]">Universidade Estadual de Campinas (UNICAMP)</div>
+                  <div className="text-sm text-[var(--muted)] mt-1">
+                    B.Sc. Computer Engineering · Graduation: 2025 ·{" "}
+                    <span className="text-[var(--accent)]">gpa=9.6/10</span>
+                  </div>
                 </div>
-              </div>
+              </TermWindow>
+            </Reveal>
+          </section>
 
-              <div className="h-px bg-zinc-200/70 dark:bg-zinc-800/70" />
-              {/* Griaule */ }
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h3 className="text-lg font-semibold">Griaule</h3>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">Software Engineer • Aug 2024-Apr 2025</p>
-                  <ul className="mt-2 list-disc pl-5 text-sm">
-                    <li>Research + backend work at Brazil’s largest biometric provider (fingerprint and face).</li>
-                    <li>Built reproducible workflows to train and evaluate AI models for fingerprint alignment/feature extraction and face liveness detection.</li>
-                    <li>Integrated high-performance C++ biometric libraries into backend services and user applications via WebAssembly (WASM).</li>
-                  </ul>
-                </div>
-              </div>
+          {/* 06 Map */}
+          <section id="curiosity" className="scroll-mt-24">
+            <SectionHeading num="06" label="Curiosity" />
+            <Reveal>
+              <Suspense
+                fallback={
+                  <div className="h-[520px] rounded-lg border border-[var(--border)] bg-[var(--surface)] animate-pulse" />
+                }
+              >
+                <CuriosityMap theme={dark ? "dark" : "light"} />
+              </Suspense>
+            </Reveal>
+          </section>
 
-              <div className="h-px bg-zinc-200/70 dark:bg-zinc-800/70" />
-              {/* Huawei */ }
-
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h3 className="text-lg font-semibold">Huawei - Dresden Research Center</h3>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">Research Intern • Jan 2024 - Jul 2024 • Dresden, Germany</p>
-                  <ul className="mt-2 list-disc pl-5 text-sm">
-                    <li>Worked on tools for debugging concurrent algorithms via thread-interleaving simulation.</li>
-                    <li>Re-implemented a state-of-the-art stateless model checking algorithm on a new scheduling paradigm.</li>
-                    <li>Optimized the engine to skip uninformative paths, achieving <span className="font-medium">3-10x</span> faster verification in most scenarios (Rust & C).</li>
-                  </ul>
-                </div>
-              </div>
-
-              <div className="h-px bg-zinc-200/70 dark:bg-zinc-800/70" />
-
-              {/* Incognia */ }
-
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h3 className="text-lg font-semibold">Incognia</h3>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">Software Engineer Intern / Junior • Apr 2022 - Jul 2023 • Remote </p>
-                  <ul className="mt-2 list-disc pl-5 text-sm">
-                    <li>Built big data pipelines for fraud prevention (Spark & Scala).</li>
-                    <li>Enabled richer feature extraction and analyzed impact using Jupyter, Spark SQL.</li>
-                    <li>Refactored a fragile workflow, eliminating weekly crashes and improving reliability.</li>
-                  </ul>
-                </div>
-              </div>
-
-              <div className="h-px bg-zinc-200/70 dark:bg-zinc-800/70" />
-
-              {/* Competitive programming */ }
-
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h3 className="text-lg font-semibold">UNICAMP — Competitive Programming Teacher</h3>
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">May 2021, May 2022, Dec 2022, Dec 2023</p>
-                  <ul className="mt-2 list-disc pl-5 text-sm">
-                    <li>Taught algorithms & data structures in training camps.</li>
-                    <li>Co-authored IOI selection tests (statements, test data, official & invalid solutions).</li>
-                    <li>Supported students who went on to win 6 🥈 & 6 🥉 at IOI.</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </Card>
-        </Section>
-
-        {/* Awards */}
-        <Section id="awards" title="Awards" icon={<Trophy className="h-6 w-6" /> }>
-          <Card>
-            <ul className="grid gap-2 text-sm md:grid-cols-2">
-              <li>ICPC World Finals — Egypt (2024) — Successful participation</li>
-              <li>NASA International Space Apps Challenge (2023) — <span className="font-semibold">Global Winner (Top 10)</span></li>
-              <li>ICPC World Finals — Bangladesh (2022) — Successful participation</li>
-              <li>ICPC Brazil Regional (2023) — <span className="font-semibold">Gold</span> (3rd of 60)</li>
-              <li>ICPC Brazil Subregional (2023) — <span className="font-semibold">1st</span> of 556 teams</li>
-              <li>ICPC Brazil Regional (2021) — <span className="font-semibold">Gold</span> (2nd of 64)</li>
-              <li>ICPC Brazil Subregional (2021) — <span className="font-semibold">1st</span> of 764 teams</li>
-              <li>Brazilian Olympiad in Informatics (OBI, 2020) — <span className="font-semibold">1st</span> of 1512</li>
-            </ul>
-          </Card>
-        </Section>
-
-        {/* Projects */}
-        <Section id="projects" title="Projects" icon={<Rocket className="h-6 w-6" /> }>
-          <Card>
-            <div className="grid gap-5 md:grid-cols-2">
-              <div>
-                <h3 className="font-semibold">MaratonIC</h3>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">Mar 2020 - Present</p>
-                <ul className="mt-2 list-disc pl-5 text-sm">
-                  <li>University group focused on Algorithms & Data Structures.</li>
-                  <li>Taught C++ and competitive programming; organized major university contests.</li>
-                    <li>As competitor: two gold medals 🥇; invited to ICPC World Finals (2022, 2024).</li>
-                    <li>As coach: led teams to gold (🥇 x3) and bronze (🥉 x3), and 2 times to ICPC World Finals</li>
-                </ul>
-              </div>
-              <div>
-                <h3 className="font-semibold">NASA Space Apps — “Greetings from Earth”</h3>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">Oct 2023</p>
-                <ul className="mt-2 list-disc pl-5 text-sm">
-                  <li>Interactive React website teaching the importance of oceans.</li>
-                  <li>Team project published via GitHub Pages.</li>
-                  <li>Recognized as <span className="font-medium">Global Winners</span> (Top 10).</li>
-                </ul>
-                <div className="mt-3">
-                  <a href="https://www.spaceappschallenge.org/2023/find-a-team/greetings-from-earth1/" target="_blank" rel="noopener noreferrer" className="text-sm underline opacity-80 hover:opacity-100">Project page ↗</a>
-                </div>
-              </div>
-            </div>
-          </Card>
-        </Section>
-
-        {/* Skills */}
-        <Section id="skills" title="Skills">
-          <Card>
-            {/* Sort + Logos grid */}
-            <LanguagesGrid />
-            <div className="mt-5 h-px bg-zinc-200/70 dark:bg-zinc-800/70" />
-            <div className="mt-5">
-              <h3 className="mb-2 text-sm font-semibold opacity-80">Other</h3>
-              <div className="flex flex-wrap gap-2 text-sm">
-                <Pill>Risk/Fraud</Pill>
-                <Pill>Concurrency</Pill>
-                <Pill>Big Data</Pill>
-                <Pill>Distributed Systems</Pill>
-              </div>
-            </div>
-          </Card>
-        </Section>
-
-        {/* Education */}
-        <Section id="education" title="Education" icon={<GraduationCap className="h-6 w-6" /> }>
-          <Card>
-            <div>
-              <h3 className="font-semibold">Universidade Estadual de Campinas (UNICAMP)</h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400">B.Sc. in Computer Engineering • Graduation: 2025 • GPA 9.6/10</p>
-            </div>
-          </Card>
-        </Section>
-
-        {/* Places visited */ }
-        <Suspense fallback={<div className="h-[520px] rounded-2xl bg-zinc-100 dark:bg-zinc-900/40 animate-pulse" />}>
-          <CuriosityMap />
-        </Suspense>
+        </div>
 
         {/* Footer */}
-        <footer className="py-12" aria-label="footer">
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-500 dark:text-zinc-400">
-            <div>© {new Date().getFullYear()} Naim Shaikhzadeh</div>
+        <footer className="border-t border-[var(--border)] py-10 px-5">
+          <div className="mx-auto max-w-5xl flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--muted)]">
+            <div>// © 2026 Naim Shaikhzadeh — vibe coded, then refactored</div>
             <div className="flex items-center gap-4">
-              <a className="inline-flex items-center gap-1 hover:opacity-90" href="https://github.com/NaimSS" target="_blank" rel="noopener noreferrer"><Github size={16} /> GitHub</a>
-              <a className="inline-flex items-center gap-1 hover:opacity-90" href="https://www.linkedin.com/in/naimsantos" target="_blank" rel="noopener noreferrer"><Linkedin size={16} /> LinkedIn</a>
+              <a
+                className="inline-flex items-center gap-1 hover:text-[var(--text)] transition-colors"
+                href="https://github.com/NaimSS"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Github size={14} /> GitHub
+              </a>
+              <a
+                className="inline-flex items-center gap-1 hover:text-[var(--text)] transition-colors"
+                href="https://www.linkedin.com/in/naimsantos"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Linkedin size={14} /> LinkedIn
+              </a>
             </div>
           </div>
         </footer>
@@ -796,4 +756,3 @@ export default function Portfolio() {
     </div>
   );
 }
-// Note: This was vibe coded :)
