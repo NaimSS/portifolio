@@ -673,11 +673,11 @@ export default function Portfolio() {
                   <div className="relative">
                     <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-[var(--border)]" />
                     <div className="font-semibold text-[var(--text)] mb-1">UNICAMP — Competitive Programming Teacher</div>
-                    <div className="text-xs text-[var(--muted)] mb-2">[2021-05 → 2023-12] · May 2021, May 2022, Dec 2022, Dec 2023</div>
+                    <div className="text-xs text-[var(--muted)] mb-2">[2021-05 → 2026-12] · May 2021, May 2022, Dec 2022, Dec 2023, Dec 2025, Dec 2026</div>
                     <ul className="list-disc pl-5 text-sm space-y-1 text-[var(--text)]">
                       <li>Taught algorithms & data structures in training camps.</li>
                       <li>Co-authored IOI selection tests (statements, test data, official & invalid solutions).</li>
-                      <li>Supported students who went on to win 6 🥈 & 6 🥉 at IOI.</li>
+                      <li>Supported students who went on to win 1 🥇, 7 🥈 & 8 🥉 at IOI.</li>
                     </ul>
                   </div>
 
@@ -770,6 +770,9 @@ export default function Portfolio() {
           {/* 06 Map */}
           <section id="curiosity" className="scroll-mt-24">
             <SectionHeading num="06" label="Curiosity" />
+            <p className="mb-6 text-sm text-[var(--muted)]">
+              Cities I&apos;ve traveled to for competitive programming contests.
+            </p>
             <Reveal>
               <Suspense
                 fallback={
