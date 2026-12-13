@@ -789,7 +789,7 @@ export default function Portfolio() {
         {/* Footer */}
         <footer className="border-t border-[var(--border)] py-10 px-5">
           <div className="mx-auto max-w-5xl flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--muted)]">
-            <div>// © 2026 Naim Shaikhzadeh — vibe coded, then refactored</div>
+            <div>// © 2026 Naim Shaikhzadeh — vibe coded</div>
             <div className="flex items-center gap-4">
               <a
                 className="inline-flex items-center gap-1 hover:text-[var(--text)] transition-colors"
